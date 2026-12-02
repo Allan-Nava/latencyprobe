@@ -35,6 +35,8 @@ Flags:
   --variant N      which variant of a multivariant playlist to follow (default 0)
   --format F       text (default), json or markdown
   --exit-on S      exit 1 when a finding reaches warn|bad|error (default: never)
+  --summary-file F also write the verdict as compact JSON of at most 4096 bytes to F:
+                   in a Kubernetes Pod, /dev/termination-log puts it in the Pod's status
   --version        print the version
 
 Exit status is 0 whenever the probe ran, findings or not; --exit-on gates CI on
@@ -43,6 +45,7 @@ them. 2 is a usage error.
 Examples:
   latencyprobe https://cdn.example/live/master.m3u8
   latencyprobe --duration 2m --exit-on bad https://cdn.example/live/720p.m3u8
+  latencyprobe --summary-file /dev/termination-log https://cdn.example/live/master.m3u8
 `
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
@@ -54,6 +57,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	variant := fs.Int("variant", 0, "")
 	format := fs.String("format", "text", "")
 	exitOn := fs.String("exit-on", "", "")
+	summaryFile := fs.String("summary-file", "", "")
 	showVersion := fs.Bool("version", false, "")
 	help := fs.Bool("help", false, "")
 	fs.BoolVar(help, "h", false, "")
@@ -108,6 +112,19 @@ func run(args []string, stdout, stderr io.Writer) int {
 		report.Markdown(stdout, r)
 	default:
 		report.Text(stdout, r)
+	}
+	// The verdict for a supervisor rather than a person: on top of --format, so a Pod's log
+	// keeps the full report and its termination message the summary. Failing to write it is
+	// latencyprobe failing to do what it was told.
+	if *summaryFile != "" {
+		b, err := report.Summary(r, version, report.SummaryLimit)
+		if err == nil {
+			err = os.WriteFile(*summaryFile, b, 0o644)
+		}
+		if err != nil {
+			fmt.Fprintf(stderr, "--summary-file %s: %v\n", *summaryFile, err)
+			return 1
+		}
 	}
 	if *exitOn != "" && finding.AtLeast(r.Worst(), threshold) {
 		return 1

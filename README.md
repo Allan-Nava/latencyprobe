@@ -83,10 +83,20 @@ latencyprobe --variant 2 --duration 2m https://cdn.example/live/master.m3u8
 latencyprobe --format json https://cdn.example/live/720p.m3u8
 latencyprobe --exit-on bad https://cdn.example/live/master.m3u8  # gate CI or a deploy
 latencyprobe --format markdown https://cdn.example/live/master.m3u8 >> report.md
+latencyprobe --summary-file /dev/termination-log https://cdn.example/live/master.m3u8
 ```
 
 Exit status is 0 whenever the probe ran, findings or not; `--exit-on warn|bad|error`
 turns findings into exit 1. 2 is a usage error.
+
+`--summary-file FILE` writes, on top of `--format`, the verdict as compact JSON — worst
+status, counts, the problems worst first with their rule — in at most 4096 bytes, which is
+what Kubernetes keeps of a container's termination message. In a Pod, `--summary-file
+/dev/termination-log` puts the verdict in the Pod's status, where a controller reads it with
+no access to logs; [streamprobe-operator](https://github.com/Allan-Nava/streamprobe-operator)
+runs latencyprobe that way. The shape is the one segcheck's `--summary-file` writes, so one
+reader serves both. Messages are capped at 200 bytes, the problems that do not fit are
+counted in `omitted`, and a file that cannot be written exits 1.
 
 ## In GitHub Actions
 

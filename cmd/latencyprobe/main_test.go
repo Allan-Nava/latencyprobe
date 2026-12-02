@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -57,5 +59,33 @@ func TestMarkdownIsATable(t *testing.T) {
 		if strings.HasPrefix(line, "| ") && strings.Count(strings.ReplaceAll(line, `\|`, ""), "|") != 5 {
 			t.Errorf("row does not have four cells: %s", line)
 		}
+	}
+}
+
+func TestSummaryFileHoldsTheVerdict(t *testing.T) {
+	o := llhlstest.New(0.1, 4, 8, llhlstest.Faults{NoBlock: true})
+	defer o.Close()
+	path := filepath.Join(t.TempDir(), "termination-log")
+	var out, errb bytes.Buffer
+	if code := run([]string{"--duration", "500ms", "--summary-file", path, o.URL + "/master.m3u8"}, &out, &errb); code != 0 {
+		t.Fatalf("exit %d: %s", code, errb.String())
+	}
+	if !strings.Contains(out.String(), "🔴 BAD") {
+		t.Errorf("the chosen output is still written:\n%s", out.String())
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s struct {
+		Tool, Worst string
+		Problems    []struct{ Check, Status string }
+	}
+	if err := json.Unmarshal(b, &s); err != nil || s.Tool != "latencyprobe" || s.Worst != "BAD" || s.Problems[0].Check != "blocking" {
+		t.Fatalf("summary %v %s", err, b)
+	}
+
+	if code := run([]string{"--duration", "300ms", "--summary-file", filepath.Join(t.TempDir(), "no", "dir"), o.URL + "/master.m3u8"}, &out, &errb); code != 1 {
+		t.Errorf("an unwritable --summary-file exits %d, want 1", code)
 	}
 }
